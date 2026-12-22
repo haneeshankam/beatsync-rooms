@@ -570,23 +570,23 @@
     }
 
     function saveAndBroadcast(skipBroadcast = false) {
-      state.updatedAt = Date.now();
-      try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch (e) {}
-      if (!skipBroadcast && channel) {
-        channel.postMessage({ roomId, state });
-       
-  if (!skipBroadcast && typeof window.pushRoomState === "function") {
-    window.pushRoomState({
+  state.updatedAt = Date.now();
+  try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch (e) {}
+  if (skipBroadcast || isApplyingRemote) return;
+
+  if (channel) {
+    channel.postMessage({ roomId, state });
+  }
+  if (typeof window.pushRoomState === "function") {
+    window.pushRoomState(roomId, {
       queue: state.queue,
       currentIndex: state.currentIndex,
       isPlaying: state.isPlaying,
-      positionSec: audioEl.currentTime || state.currentTime || 0
+      positionSec: audioEl.currentTime || state.currentTime || 0,
+      updatedAt: state.updatedAt
     });
   }
 }
-      }
-    
-
     if (channel) {
       channel.onmessage = (ev) => {
         if (ev.data && ev.data.roomId === roomId) {
