@@ -574,6 +574,16 @@
       try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch (e) {}
       if (!skipBroadcast && channel) {
         channel.postMessage({ roomId, state });
+       
+  if (!skipBroadcast && typeof window.pushRoomState === "function") {
+    window.pushRoomState({
+      queue: state.queue,
+      currentIndex: state.currentIndex,
+      isPlaying: state.isPlaying,
+      positionSec: audioEl.currentTime || state.currentTime || 0
+    });
+  }
+}
       }
     }
 
