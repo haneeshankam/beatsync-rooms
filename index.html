@@ -1067,5 +1067,70 @@
     loadRoomState();
     renderSavedPlaylists();
   </script>
+  <script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+  import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyDuKGMzddURo1fKVGS7qgLrjINwEcvBagY",
+    authDomain: "beatsync-rooms.firebaseapp.com",
+    databaseURL: "https://beatsync-rooms-default-rtdb.firebaseio.com",
+    projectId: "beatsync-rooms",
+    storageBucket: "beatsync-rooms.firebasestorage.app",
+    messagingSenderId: "62331368101",
+    appId: "1:62331368101:web:7351c2ecf622d6fb6d534c"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  const params = new URLSearchParams(location.search);
+  const roomCode = (params.get("room") || "HOME").toUpperCase();
+  const roomRef = ref(db, `rooms/${roomCode}`);
+
+  const audio = document.querySelector("audio");
+  let applyingRemote = false;
+
+  window.pushRoomState = function (payload) {
+    if (applyingRemote) return;
+    set(roomRef, {
+      queue: payload.queue,
+      currentIndex: payload.currentIndex,
+      isPlaying: payload.isPlaying,
+      positionSec: payload.positionSec,
+      updatedAt: Date.now()
+    });
+  };
+
+  onValue(roomRef, (snap) => {
+    const state = snap.val();
+    if (!state || !audio) return;
+
+    applyingRemote = true;
+    try {
+      if (typeof window.applyRemoteQueue === "function") {
+        window.applyRemoteQueue(state.queue, state.currentIndex);
+      }
+
+      const elapsed = state.isPlaying ? Math.max(0, (Date.now() - state.updatedAt) / 1000) : 0;
+      const target = state.positionSec + elapsed;
+
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        const clamped = Math.min(target, Math.max(0, audio.duration - 0.2));
+        if (Math.abs(audio.currentTime - clamped) > 0.5) {
+          audio.currentTime = clamped;
+        }
+      }
+
+      if (state.isPlaying) {
+        audio.play().catch(() => {});
+      } else {
+        audio.pause();
+      }
+    } finally {
+      setTimeout(() => { applyingRemote = false; }, 150);
+    }
+  });
+</script>
 </body>
 </html>
