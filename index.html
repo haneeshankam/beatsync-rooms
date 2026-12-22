@@ -1073,7 +1073,42 @@
       localStorage.setItem(savedKey(), JSON.stringify(lists));
       renderSavedPlaylists();
     };
+    window.applyRemoteState = function (remote) {
+  if (!remote || !Array.isArray(remote.queue)) return;
+  if (remote.updatedAt && remote.updatedAt <= (state.updatedAt || 0)) return;
 
+  isApplyingRemote = true;
+  try {
+    state.queue = remote.queue;
+    state.currentIndex = typeof remote.currentIndex === "number" ? remote.currentIndex : -1;
+    state.isPlaying = Boolean(remote.isPlaying);
+    state.currentTime = Number(remote.positionSec || 0);
+    state.updatedAt = Number(remote.updatedAt || Date.now());
+
+    try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch (e) {}
+    if (typeof renderQueue === "function") renderQueue();
+    if (typeof renderNowPlaying === "function") renderNowPlaying();
+
+    const audio = typeof audioEl !== "undefined" ? audioEl : document.querySelector("audio");
+    const track = state.queue[state.currentIndex];
+    if (audio && track && track.url && audio.src !== track.url) {
+      audio.src = track.url;
+      audio.load();
+    }
+    if (audio && Number.isFinite(state.currentTime) && Math.abs((audio.currentTime || 0) - state.currentTime) > 1.5) {
+      try { audio.currentTime = state.currentTime; } catch (e) {}
+    }
+    if (audio) {
+      if (state.isPlaying && audio.src) {
+        audio.play().catch(() => {});
+      } else {
+        audio.pause();
+      }
+    }
+  } finally {
+    setTimeout(() => { isApplyingRemote = false; }, 120);
+  }
+};
     loadRoomState();
     renderSavedPlaylists();
     </script>
