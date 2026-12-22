@@ -568,7 +568,7 @@
       renderQueue();
       renderNowPlaying();
     }
-
+    let isApplyingRemote = false;
     function saveAndBroadcast(skipBroadcast = false) {
   state.updatedAt = Date.now();
   try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch (e) {}
