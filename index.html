@@ -1079,25 +1079,26 @@
 
   isApplyingRemote = true;
   try {
+    const audio = audioEl;
     state.queue = remote.queue;
     state.currentIndex = typeof remote.currentIndex === "number" ? remote.currentIndex : -1;
     state.isPlaying = Boolean(remote.isPlaying);
-    state.currentTime = Number(remote.positionSec || 0);
-    state.updatedAt = Number(remote.updatedAt || Date.now());
-
-    try { localStorage.setItem(storageKey(), JSON.stringify(state)); } catch (e) {}
-    if (typeof renderQueue === "function") renderQueue();
-    if (typeof renderNowPlaying === "function") renderNowPlaying();
-
-    const audio = typeof audioEl !== "undefined" ? audioEl : document.querySelector("audio");
+    const nowMs = typeof window.getServerNowMs === "function" ? window.getServerNowMs() : Date.now();
+const basePos = Number(remote.basePositionSec ?? remote.positionSec ?? 0);
+const startedAtMs = typeof remote.startedAtMs === "number" ? remote.startedAtMs : null;
+const expectedPos = (state.isPlaying && startedAtMs !== null)
+  ? Math.max(0, basePos + (nowMs - startedAtMs) / 1000)
+  : Math.max(0, basePos);
+state.currentTime = expectedPos;
+    renderNowPlaying();
     const track = state.queue[state.currentIndex];
-    if (audio && track && track.url && audio.src !== track.url) {
-      audio.src = track.url;
-      audio.load();
-    }
-    if (audio && Number.isFinite(state.currentTime) && Math.abs((audio.currentTime || 0) - state.currentTime) > 1.5) {
-      try { audio.currentTime = state.currentTime; } catch (e) {}
-    }
+if (audio && track && track.url && audio.src !== track.url) {
+  audio.src = track.url;
+  audio.load();
+}
+if (audio && Number.isFinite(expectedPos) && Math.abs((audio.currentTime || 0) - expectedPos) > 0.8) {
+  try { audio.currentTime = expectedPos; } catch (e) {}
+}
     if (audio) {
       if (state.isPlaying && audio.src) {
         audio.play().catch(() => {});
@@ -1125,9 +1126,17 @@
     messagingSenderId: "62331368101",
     appId: "1:62331368101:web:7351c2ecf622d6fb6d534c"
   };
+      
 
   const app = initializeApp(firebaseConfig);
   const db = getDatabase(app);
+     
+      let serverTimeOffsetMs = 0;
+onValue(ref(db, ".info/serverTimeOffset"), (snap) => {
+  const val = snap.val();
+  if (typeof val === "number") serverTimeOffsetMs = val;
+});
+window.getServerNowMs = () => Date.now() + serverTimeOffsetMs;
 
   function sanitizeRoomCode(code) {
     return (String(code || "HOME").toUpperCase().replace(/[^A-Z0-9_-]/g, "")) || "HOME";
@@ -1156,15 +1165,20 @@
       ? Number(audio.currentTime || 0)
       : Number(payload.positionSec ?? payload.currentTime ?? 0);
 
+    const nowMs = typeof window.getServerNowMs === "function" ? window.getServerNowMs() : Date.now();
+    const basePositionSec = Number.isFinite(pos) ? pos : 0;
+    const isPlaying = Boolean(payload.isPlaying);
+
     set(ref(db, `rooms/${targetCode}`), {
       queue: sanitizeQueue(payload.queue),
       currentIndex: typeof payload.currentIndex === "number" ? payload.currentIndex : -1,
-      isPlaying: Boolean(payload.isPlaying),
-      positionSec: Number.isFinite(pos) ? pos : 0,
+      isPlaying,
+      positionSec: basePositionSec,
+      basePositionSec,
+      startedAtMs: isPlaying ? nowMs - basePositionSec * 1000 : null,
       updatedAt: Number(payload.updatedAt || Date.now())
     }).catch((err) => console.error("Firebase write failed:", err));
-  };
-
+  }
   window.subscribeRoom = function (code) {
     const nextCode = sanitizeRoomCode(code);
     if (activeRef) off(activeRef);
@@ -1184,4 +1198,3 @@
 
   window.subscribeRoom(activeCode);
 </script>
-  
