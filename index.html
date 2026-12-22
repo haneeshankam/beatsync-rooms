@@ -1076,10 +1076,9 @@
 
     loadRoomState();
     renderSavedPlaylists();
-  </script>
-  <script type="module">
+    <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-  import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
+  import { getDatabase, ref, set, onValue, off } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyDuKGMzddURo1fKVGS7qgLrjINwEcvBagY",
@@ -1094,53 +1093,59 @@
   const app = initializeApp(firebaseConfig);
   const db = getDatabase(app);
 
-  const params = new URLSearchParams(location.search);
-  const roomCode = (params.get("room") || "HOME").toUpperCase();
-  const roomRef = ref(db, `rooms/${roomCode}`);
+  function sanitizeRoomCode(code) {
+    return (String(code || "HOME").toUpperCase().replace(/[^A-Z0-9_-]/g, "")) || "HOME";
+  }
 
-  const audio = document.querySelector("audio");
-  let applyingRemote = false;
+  function sanitizeQueue(queue) {
+    return (Array.isArray(queue) ? queue : []).map((t) => ({
+      title: String(t?.title || "Untitled"),
+      artist: String(t?.artist || "Unknown"),
+      cover: String(t?.cover || ""),
+      url: String(t?.url || ""),
+      ytId: t?.ytId ? String(t.ytId) : "",
+      type: t?.type === "youtube" ? "youtube" : "audio"
+    }));
+  }
 
-  window.pushRoomState = function (payload) {
-    if (applyingRemote) return;
-    set(roomRef, {
-      queue: payload.queue,
-      currentIndex: payload.currentIndex,
-      isPlaying: payload.isPlaying,
-      positionSec: payload.positionSec,
-      updatedAt: Date.now()
-    });
+  let activeCode = sanitizeRoomCode(new URLSearchParams(location.search).get("room"));
+  let activeRef = null;
+
+  window.pushRoomState = function (codeOrPayload, maybePayload) {
+    const hasExplicitCode = typeof codeOrPayload === "string";
+    const targetCode = sanitizeRoomCode(hasExplicitCode ? codeOrPayload : activeCode);
+    const payload = hasExplicitCode ? (maybePayload || {}) : (codeOrPayload || {});
+    const audio = document.querySelector("audio");
+    const pos = (audio && audio.src && !audio.paused)
+      ? Number(audio.currentTime || 0)
+      : Number(payload.positionSec ?? payload.currentTime ?? 0);
+
+    set(ref(db, `rooms/${targetCode}`), {
+      queue: sanitizeQueue(payload.queue),
+      currentIndex: typeof payload.currentIndex === "number" ? payload.currentIndex : -1,
+      isPlaying: Boolean(payload.isPlaying),
+      positionSec: Number.isFinite(pos) ? pos : 0,
+      updatedAt: Number(payload.updatedAt || Date.now())
+    }).catch((err) => console.error("Firebase write failed:", err));
   };
 
-  onValue(roomRef, (snap) => {
-    const state = snap.val();
-    if (!state || !audio) return;
+  window.subscribeRoom = function (code) {
+    const nextCode = sanitizeRoomCode(code);
+    if (activeRef) off(activeRef);
+    activeCode = nextCode;
+    activeRef = ref(db, `rooms/${activeCode}`);
 
-    applyingRemote = true;
-    try {
-      if (typeof window.applyRemoteQueue === "function") {
-        window.applyRemoteQueue(state.queue, state.currentIndex);
+    onValue(activeRef, (snap) => {
+      const remote = snap.val();
+      if (!remote) return;
+      if (typeof window.applyRemoteState === "function") {
+        window.applyRemoteState(remote);
+      } else if (typeof window.applyRemoteQueue === "function") {
+        window.applyRemoteQueue(remote.queue || [], remote.currentIndex ?? -1);
       }
+    }, (err) => console.error("Firebase read failed:", err));
+  };
 
-      const elapsed = state.isPlaying ? Math.max(0, (Date.now() - state.updatedAt) / 1000) : 0;
-      const target = state.positionSec + elapsed;
-
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        const clamped = Math.min(target, Math.max(0, audio.duration - 0.2));
-        if (Math.abs(audio.currentTime - clamped) > 0.5) {
-          audio.currentTime = clamped;
-        }
-      }
-
-      if (state.isPlaying) {
-        audio.play().catch(() => {});
-      } else {
-        audio.pause();
-      }
-    } finally {
-      setTimeout(() => { applyingRemote = false; }, 150);
-    }
-  });
+  window.subscribeRoom(activeCode);
 </script>
-</body>
-</html>
+  
